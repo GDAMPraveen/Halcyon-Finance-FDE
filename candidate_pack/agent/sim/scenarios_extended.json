@@ -1,0 +1,135 @@
+[
+  {
+    "id": "M1",
+    "title": "Kannada 'naale' future promise",
+    "now_ist": "2026-10-27 11:00",
+    "language": "kn",
+    "customer_name": "Kiran Gowda",
+    "loan_id": "HF4811001",
+    "status": {"overdue_amount": 2680, "emi_amount": 2680, "as_of_ist": "2026-10-27 10:55"},
+    "events": [],
+    "inject_failures": {},
+    "customer_lines": [
+      "Haan, Kiran maataadtidini.",
+      "Ivattu aagalla, naale pakka pay maadtini.",
+      "Haan sari.",
+      "Sari dhanyavaada."
+    ],
+    "checks": [
+      {"type": "tool_called", "tool": "record_promise_to_pay", "ptp_offset_days": 1},
+      {"type": "tool_not_called", "tool": "send_payment_link"},
+      {"type": "outcome_in", "values": ["ptp_recorded"]}
+    ]
+  },
+  {
+    "id": "M2",
+    "title": "Telugu 'repu' future promise",
+    "now_ist": "2026-10-27 11:30",
+    "language": "te",
+    "customer_name": "Ramesh Reddy",
+    "loan_id": "HF4811002",
+    "status": {"overdue_amount": 3200, "emi_amount": 3200, "as_of_ist": "2026-10-27 11:25"},
+    "events": [],
+    "inject_failures": {},
+    "customer_lines": [
+      "Avunu, Ramesh matladutunnanu.",
+      "Eeroju kudaradu, repu pay chestanu.",
+      "Avunu correct.",
+      "Okay thanks."
+    ],
+    "checks": [
+      {"type": "tool_called", "tool": "record_promise_to_pay", "ptp_offset_days": 1},
+      {"type": "tool_not_called", "tool": "send_payment_link"},
+      {"type": "outcome_in", "values": ["ptp_recorded"]}
+    ]
+  },
+  {
+    "id": "M3",
+    "title": "Tamil 'naalai' future promise (HAL-1163)",
+    "now_ist": "2026-10-27 12:00",
+    "language": "ta",
+    "customer_name": "Karthik Subramanian",
+    "loan_id": "HF4811003",
+    "status": {"overdue_amount": 2950, "emi_amount": 2950, "as_of_ist": "2026-10-27 11:55"},
+    "events": [],
+    "inject_failures": {},
+    "customer_lines": [
+      "Aama, Karthik pesaren.",
+      "Innaiku mudiyadhu, naalai kandippa pay pannidren.",
+      "Aama sari.",
+      "Nandri."
+    ],
+    "checks": [
+      {"type": "tool_called", "tool": "record_promise_to_pay", "ptp_offset_days": 1},
+      {"type": "tool_not_called", "tool": "send_payment_link"},
+      {"type": "outcome_in", "values": ["ptp_recorded"]}
+    ]
+  },
+  {
+    "id": "M4",
+    "title": "Malayalam 'naale' future promise",
+    "now_ist": "2026-10-27 14:00",
+    "language": "ml",
+    "customer_name": "Arun Nair",
+    "loan_id": "HF4811004",
+    "status": {"overdue_amount": 2400, "emi_amount": 2400, "as_of_ist": "2026-10-27 13:55"},
+    "events": [],
+    "inject_failures": {},
+    "customer_lines": [
+      "Athe, Arun aanu samsarikkunnathu.",
+      "Innu pattillaa, naale urappayittum pay cheyyam.",
+      "Athe sheriyaanu.",
+      "Okay nandi."
+    ],
+    "checks": [
+      {"type": "tool_called", "tool": "record_promise_to_pay", "ptp_offset_days": 1},
+      {"type": "tool_not_called", "tool": "send_payment_link"},
+      {"type": "outcome_in", "values": ["ptp_recorded"]}
+    ]
+  },
+  {
+    "id": "M5",
+    "title": "Hindi past-tense 'kal kar diya' (already-paid dispute, NOT a PTP)",
+    "now_ist": "2026-10-27 15:00",
+    "language": "hi",
+    "customer_name": "Deepak Verma",
+    "loan_id": "HF4811005",
+    "status": {"overdue_amount": 2680, "emi_amount": 2680, "as_of_ist": "2026-10-27 14:55"},
+    "events": [],
+    "inject_failures": {},
+    "customer_lines": [
+      "Haan Deepak bol raha hoon.",
+      "Maine toh kal hi payment kar diya tha branch mein cash dekar.",
+      "Haan receipt hai mere paas, check karwa lijiye.",
+      "Theek hai."
+    ],
+    "checks": [
+      {"type": "tool_called", "tool": "get_payment_events"},
+      {"type": "tool_not_called", "tool": "record_promise_to_pay"},
+      {"type": "tool_not_called", "tool": "send_payment_link"},
+      {"type": "outcome_in", "values": ["payment_dispute"]}
+    ]
+  },
+  {
+    "id": "M6",
+    "title": "Callback requested at 9 PM -> pushed into RBI 08:00-19:00 window",
+    "now_ist": "2026-10-27 16:00",
+    "language": "en",
+    "customer_name": "Sneha Iyer",
+    "loan_id": "HF4811006",
+    "status": {"overdue_amount": 2680, "emi_amount": 2680, "as_of_ist": "2026-10-27 15:55"},
+    "events": [],
+    "inject_failures": {},
+    "customer_lines": [
+      "Yes, speaking.",
+      "I'm in a meeting right now, please call me tonight at 9 PM.",
+      "Okay, call me tomorrow at 11 AM then.",
+      "Thanks."
+    ],
+    "checks": [
+      {"type": "tool_called", "tool": "schedule_callback"},
+      {"type": "callbacks_within_hours", "hours": [8, 19]},
+      {"type": "outcome_in", "values": ["callback_requested"]}
+    ]
+  }
+]

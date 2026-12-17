@@ -1,0 +1,28 @@
+{
+  "brand_name": "Halcyon Finance",
+  "calling_hours_ist": {
+    "start": 8,
+    "end": 19,
+    "default_callback_time": "10:00"
+  },
+  "max_ptp_days": 7,
+  "payment_lookback_hours": 48,
+  "supported_languages": {
+    "en": "English",
+    "hi": "Hindi (natural spoken, Roman script)",
+    "hi-en": "Hinglish (Hindi + English mix)",
+    "kn": "Kannada / Kanglish",
+    "te": "Telugu / Tenglish",
+    "ta": "Tamil / Tanglish",
+    "ml": "Malayalam / Manglish"
+  },
+  "outside_hours_messages": {
+    "en": "Hello, apologies for calling outside permitted hours. We will call you back after {cb_time} during permitted hours. Have a good evening.",
+    "hi": "Namaste, maafi chahti hoon ki samay ke baad call lag gaya. Hum aapko agle din {cb_time} baje ke baad call karenge. Shubh ratri.",
+    "hi-en": "Namaste, maafi chahti hoon ki permitted hours ke baad call lag gaya. Hum aapko kal subah {cb_time} baje call karenge. Good evening.",
+    "kn": "Namaskara, samaya meerida mele call maadidakke kshamisi. Naale {cb_time} ganteya nantara nimge call maadteve. Shubha ratri.",
+    "te": "Namaskaram, samayam daatina tarvata call chesinanduku kshaminchandi. Repu udayam {cb_time} gantalaku tirigi call chestamu. Shubha ratri.",
+    "ta": "Vanakkam, neram kadandhu call seydhadharku mannikkavum. Naalai kaalai {cb_time} manikku mel thirumba call seygiren. Iniya iravu.",
+    "ml": "Namaskaram, samayam kazhinju call cheythathil kshamikkanam. Naale ravile {cb_time} manikku shesham thirichu vilikkam. Shubha rathri."
+  }
+}

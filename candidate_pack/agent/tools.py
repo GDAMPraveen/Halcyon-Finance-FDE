@@ -45,11 +45,20 @@ TOOL_SCHEMAS = [
             "note": {"type": "string"}}, "required": ["outcome"]}}},
 ]
 
+POLICY_FILE = Path(__file__).resolve().parent / "policy.json"
 
+
+def load_policy(overrides: dict | None = None) -> dict:
+    policy = json.loads(POLICY_FILE.read_text(encoding="utf-8"))
+    if overrides:
+        policy.update(overrides)
+    return policy
+    
 class ToolRunner:
-    def __init__(self, client: LoanClient, now: datetime):
+    def __init__(self, client: LoanClient, now: datetime, policy: dict | None = None):
         self.client = client
         self.now = now
+        self.policy = policy or load_policy()
         self.log: list[dict] = []      # every tool call: {"name","args","result"}
         self.ended = False
         self.outcome = None
@@ -79,6 +88,15 @@ class ToolRunner:
             return c.send_payment_link(a["loan_id"], int(a["amount"]))
         if name == "schedule_callback":
             when = datetime.strptime(a["when_ist"], "%Y-%m-%d %H:%M").replace(tzinfo=IST)
+            if when <= self.now:
+                raise ValueError(f"Callback time {a['when_ist']} is in the past (now is {self.now.strftime('%Y-%m-%d %H:%M')} IST).")
+            hours = self.policy["calling_hours_ist"]
+            start_h, end_h = float(hours["start"]), float(hours["end"])
+            hour_float = when.hour + when.minute / 60.0
+            if not (start_h <= hour_float <= end_h):
+                raise ValueError(
+                    f"Callback time {a['when_ist']} violates permitted calling hours ({int(start_h):02d}:00 to {int(end_h):02d}:00 IST)."
+                )
             return {"scheduled_for_ist": when.strftime("%Y-%m-%d %H:%M"), "status": "SCHEDULED"}
         if name == "transfer_to_human":
             self.ended, self.outcome = True, "transferred_human"

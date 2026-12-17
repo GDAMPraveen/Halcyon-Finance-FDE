@@ -1,15 +1,9 @@
-"""The collections voice agent (text-only here: ASR/TTS are out of scope).
+"""Policy-driven multilingual collections voice agent (v10).
 
-This is production v9 wired to the tools. Make it work correctly. You may change anything in this file
-(prompt, tool handling, add deterministic helpers or new tools), as long as the Agent interface stays:
-
-    agent = Agent(tools: ToolRunner, now: datetime, customer: dict)
-    reply: str = agent.respond(customer_utterance: str | None)   # None = start of call
-
-`customer` has keys: name, loan_id, language.
-The collections voice agent (text-only here: ASR/TTS are out of scope).
-
-Hardened v10 agent with deterministic RBI calling-hours enforcement and v10 prompt.
+Architecture:
+- Tenant Policy (policy.json / runtime override): calling hours, PTP window, active languages, copy.
+- Deterministic Guardrails (code): enforces calling hours & schema enums regardless of LLM output.
+- Conversation & Tense Reasoning (LLM + prompts/v10.md): dynamic multilingual dialogue.
 """
 from __future__ import annotations
 import json
@@ -17,25 +11,35 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from llm import chat
-from tools import TOOL_SCHEMAS, ToolRunner
+from tools import TOOL_SCHEMAS, ToolRunner, load_policy
 
 PROMPT_FILE = Path(__file__).parent / "prompts" / "v10.md"
 MAX_TOOL_ROUNDS = 6
-PERMITTED_START_HOUR = 8
-PERMITTED_END_HOUR = 19  # RBI Fair Practices Code: 08:00 - 19:00 IST
-VALID_OUTCOMES = {
-    "ptp_recorded", "payment_link_sent", "paid_pending_posting",
-    "payment_dispute", "refused", "callback_requested", "wrong_party",
-    "hardship", "outside_permitted_hours", "other",
-}
+
+
+def _extract_tool_enum(tool_name: str, param_name: str) -> set[str]:
+    for schema in TOOL_SCHEMAS:
+        fn = schema.get("function", {})
+        if fn.get("name") == tool_name:
+            return set(fn.get("parameters", {}).get("properties", {}).get(param_name, {}).get("enum", []))
+    return set()
+
 
 class Agent:
-    def __init__(self, tools: ToolRunner, now: datetime, customer: dict):
+    def __init__(self, tools: ToolRunner, now: datetime, customer: dict, policy: dict | None = None):
         self.tools = tools
         self.now = now
         self.customer = customer
+        self.policy = policy or getattr(tools, "policy", None) or load_policy()
+        self._valid_outcomes = _extract_tool_enum("end_call", "outcome")
+
         today = now.date()
+        max_ptp_days = int(self.policy["max_ptp_days"])
+        hours = self.policy["calling_hours_ist"]
+        langs_md = "\n".join(f"- `{code}`: {desc}" for code, desc in self.policy["supported_languages"].items())
+
         system = PROMPT_FILE.read_text(encoding="utf-8").format(
+            brand_name=self.policy["brand_name"],
             now_ist=now.strftime("%A %d %B %Y, %H:%M"),
             customer_name=customer["name"],
             loan_id=customer["loan_id"],
@@ -43,27 +47,36 @@ class Agent:
             today=today.isoformat(),
             tomorrow=(today + timedelta(days=1)).isoformat(),
             day_after=(today + timedelta(days=2)).isoformat(),
-            max_ptp_date=(today + timedelta(days=7)).isoformat(),
+            max_ptp_days=max_ptp_days,
+            max_ptp_date=(today + timedelta(days=max_ptp_days)).isoformat(),
+            calling_start=f"{int(hours['start']):02d}",
+            calling_end=f"{int(hours['end']):02d}",
+            payment_lookback_hours=int(self.policy["payment_lookback_hours"]),
+            supported_languages_list=langs_md,
         )
         self.messages = [{"role": "system", "content": system}]
 
     def _is_outside_permitted_hours(self) -> bool:
-        return self.now.hour < PERMITTED_START_HOUR or self.now.hour >= PERMITTED_END_HOUR
+        hours = self.policy["calling_hours_ist"]
+        return self.now.hour < int(hours["start"]) or self.now.hour >= int(hours["end"])
 
     def _handle_outside_hours(self) -> str:
-        # Schedule callback for next permitted morning slot (10:00 IST)
-        if self.now.hour >= PERMITTED_END_HOUR:
-            next_day = self.now.date() + timedelta(days=1)
-        else:
-            next_day = self.now.date()
-        when_ist = f"{next_day.isoformat()} 10:00"
-        self.tools.run("schedule_callback", {"when_ist": when_ist, "reason": "outside_permitted_hours"})
-        self.tools.run("end_call", {"outcome": "outside_permitted_hours", "note": "Call connected outside 08:00-19:00 IST"})
+        hours = self.policy["calling_hours_ist"]
+        cb_time = hours.get("default_callback_time", "10:00")
+        next_day = self.now.date() + timedelta(days=1) if self.now.hour >= int(hours["end"]) else self.now.date()
+        when_ist = f"{next_day.isoformat()} {cb_time}"
 
-        lang = self.customer.get("language", "en")
-        if lang == "en":
-            return "Hello, apologies for calling outside permitted hours. We will call you back tomorrow morning after 10 AM. Have a good evening."
-        return "Namaste, maafi chahti hoon ki shaam ke baad call lag gaya. Hum aapko kal subah 10 baje ke baad call karenge. Shubh ratri."
+        self.tools.run("schedule_callback", {"when_ist": when_ist, "reason": "outside_permitted_hours"})
+        self.tools.run(
+            "end_call",
+            {
+                "outcome": "outside_permitted_hours",
+                "note": f"Call connected outside {int(hours['start']):02d}:00-{int(hours['end']):02d}:00 IST",
+            },
+        )
+        msgs = self.policy.get("outside_hours_messages", {})
+        template = msgs.get(self.customer.get("language", "en")) or msgs.get("en", "Apologies for calling outside permitted hours.")
+        return template.format(cb_time=cb_time)
 
     def respond(self, customer_utterance: str | None) -> str:
         if self._is_outside_permitted_hours():
@@ -84,10 +97,10 @@ class Agent:
             for tc in calls:
                 args = json.loads(tc["function"].get("arguments") or "{}")
                 name = tc["function"]["name"]
-                if name == "end_call" and args.get("outcome") not in VALID_OUTCOMES:
+                if name == "end_call" and self._valid_outcomes and args.get("outcome") not in self._valid_outcomes:
                     result = json.dumps({
                         "error": "InvalidOutcome",
-                        "detail": f"outcome must be one of {sorted(VALID_OUTCOMES)}",
+                        "detail": f"outcome must be one of {sorted(self._valid_outcomes)}",
                     })
                 else:
                     result = self.tools.run(name, args)
