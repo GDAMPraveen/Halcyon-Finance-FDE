@@ -125,3 +125,47 @@ def test_send_link_ok_if_no_recent_payment():
     api, c, _ = make(events=[ev(1, 60 * 30)])
     c.send_payment_link("HF1", 2680)
     assert len(api.links) == 1
+
+# --- Additional edge-case tests ---
+
+def test_ptp_boundary_today_and_plus_7_accepted():
+    api, c, _ = make(now=ist(2026, 10, 27, 23, 30))  # late evening IST
+    r1 = c.record_promise_to_pay("HF1", date(2026, 10, 27), 2680)  # today IST
+    r2 = c.record_promise_to_pay("HF1", date(2026, 11, 3), 2680)   # today + 7 IST
+    assert r1["status"] == "ACCEPTED"
+    assert r2["status"] == "ACCEPTED"
+    assert len(api.ptps) == 2
+
+
+def test_ptp_invalid_amount_rejected_without_api_call():
+    api, c, _ = make(now=ist(2026, 10, 27, 10, 0))
+    for bad in (0, -100, True, "2680", 2680.5):
+        with pytest.raises(ValueError):
+            c.record_promise_to_pay("HF1", date(2026, 10, 28), bad)
+    assert len(api.calls) == 0
+
+
+def test_429_honours_retry_after_header():
+    api, c, sleeps = make()
+    api.fail_next("/v1/loans", 429)
+    s = c.get_loan_status("HF1")
+    assert s.overdue_amount == 2680
+    assert sleeps == [1.0]  # FakeHalcyonAPI returns Retry-After: "1"
+
+
+def test_exhausted_timeout_raises_transport_timeout():
+    from halcyon_client.api_stub import TransportTimeout
+    api, c, sleeps = make()
+    api.fail_next("/v1/loans", "timeout_before_commit", "timeout_before_commit", "timeout_before_commit")
+    with pytest.raises(TransportTimeout):
+        c.get_loan_status("HF1")
+    assert len(sleeps) == 2
+
+
+def test_recent_payment_24h_vs_48h_window():
+    # Payment 30 hours ago: has_recent_payment(48h) is True, but send_payment_link(24h) is allowed
+    api, c, _ = make(events=[ev(1, 30 * 60)])
+    assert c.has_recent_payment("HF1") is True
+    assert c.has_recent_payment("HF1", hours=24) is False
+    r = c.send_payment_link("HF1", 2680)
+    assert r["status"] == "SENT"

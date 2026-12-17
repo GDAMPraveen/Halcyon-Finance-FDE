@@ -1,10 +1,10 @@
 """LoanClient: the tool layer our voice agent uses to talk to Halcyon.
 
-This is the code running in production today (r2026.10.26). It has known problems.
-See ../REQUIREMENTS.md for what it must do, and ../API.md for the APIs.
+Fixed to satisfy ../REQUIREMENTS.md and ../API.md.
 """
 from __future__ import annotations
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
@@ -41,7 +41,7 @@ class LoanStatus:
     @property
     def age_minutes(self) -> float:
         """How old the status data is at the moment we fetched it."""
-        return (self.fetched_at.replace(tzinfo=None) - self.status_as_of).total_seconds() / 60
+        return (self.fetched_at - self.status_as_of).total_seconds() / 60
 
     def is_stale(self, threshold_minutes: int = 60) -> bool:
         return self.age_minutes > threshold_minutes
@@ -57,7 +57,16 @@ class PaymentEvent:
 
 
 def _parse_ts(s: str) -> datetime:
-    return datetime.fromisoformat(s.replace("Z", ""))
+    dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _format_utc(dt: datetime) -> str:
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=IST)
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class LoanClient:
@@ -69,35 +78,112 @@ class LoanClient:
 
     # ------------------------------------------------------------------
     def _request(self, method, path, params=None, json=None, headers=None):
-        last = None
         for attempt in range(self.max_retries + 1):
             try:
                 resp = self.t.request(method, path, params=params, json=json, headers=headers)
-                if resp.status == 200:
-                    return resp.body
-                last = ApiError(resp.status, resp.body)
-            except Exception as e:  # noqa: BLE001
-                last = e
-        raise last
+            except TransportTimeout:
+                if attempt < self.max_retries:
+                    self.sleep(0.5 * (2 ** attempt))
+                    continue
+                raise
+
+            if 200 <= resp.status < 300:
+                return resp.body
+
+            if resp.status == 429:
+                if attempt < self.max_retries:
+                    retry_after = resp.headers.get("Retry-After") or resp.headers.get("retry-after")
+                    try:
+                        delay = float(retry_after) if retry_after is not None else 0.5 * (2 ** attempt)
+                    except ValueError:
+                        delay = 0.5 * (2 ** attempt)
+                    self.sleep(delay)
+                    continue
+                raise ApiError(resp.status, resp.body)
+
+            if 400 <= resp.status < 500:
+                raise ApiError(resp.status, resp.body)
+
+            if resp.status >= 500:
+                if attempt < self.max_retries:
+                    self.sleep(0.5 * (2 ** attempt))
+                    continue
+                raise ApiError(resp.status, resp.body)
+
+            raise ApiError(resp.status, resp.body)
+
+        raise RuntimeError("Unreachable")
 
     # ------------------------------------------------------------------
     def get_loan_status(self, loan_id: str) -> LoanStatus:
         b = self._request("GET", f"/v1/loans/{loan_id}/status")
-        return LoanStatus(loan_id=b["loan_id"], dpd=b["dpd"], overdue_amount=b["overdue_amount"],
-                          emi_amount=b["emi_amount"], last_payment_at=_parse_ts(b["last_payment_at"]),
-                          status_as_of=_parse_ts(b["status_as_of"]), fetched_at=self.clock())
+        return LoanStatus(
+            loan_id=b["loan_id"],
+            dpd=b["dpd"],
+            overdue_amount=b["overdue_amount"],
+            emi_amount=b["emi_amount"],
+            last_payment_at=_parse_ts(b["last_payment_at"]),
+            status_as_of=_parse_ts(b["status_as_of"]),
+            fetched_at=self.clock(),
+        )
 
     def record_promise_to_pay(self, loan_id: str, ptp_date: date, amount: int) -> dict:
-        return self._request("POST", "/v1/ptp",
-                             json={"loan_id": loan_id, "ptp_date": ptp_date.isoformat(), "amount": amount})
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
+            raise ValueError(f"amount must be a positive integer, got {amount!r}")
+
+        today = self.clock().astimezone(IST).date()
+        max_date = today + timedelta(days=7)
+        if ptp_date < today or ptp_date > max_date:
+            raise InvalidPromiseDate(
+                f"ptp_date {ptp_date.isoformat()} must be between {today.isoformat()} and {max_date.isoformat()} (IST)"
+            )
+
+        idem_key = str(uuid.uuid4())
+        return self._request(
+            "POST",
+            "/v1/ptp",
+            json={"loan_id": loan_id, "ptp_date": ptp_date.isoformat(), "amount": amount},
+            headers={"Idempotency-Key": idem_key},
+        )
 
     def send_payment_link(self, loan_id: str, amount: int, channel: str = "sms") -> dict:
-        return self._request("POST", "/v1/payment-links",
-                             json={"loan_id": loan_id, "amount": amount, "channel": channel})
+        if self.has_recent_payment(loan_id, hours=24):
+            raise AlreadyPaid(f"Loan {loan_id} already has a captured payment in the last 24 hours")
+        return self._request(
+            "POST",
+            "/v1/payment-links",
+            json={"loan_id": loan_id, "amount": amount, "channel": channel},
+        )
 
     def get_payment_events(self, loan_id: str, since: datetime) -> list[PaymentEvent]:
         """Captured payments for this loan from PayKaro's real-time events API, since `since`."""
-        raise NotImplementedError("TODO: PayKaro /v2/payment-events, see API.md")
+        since_str = _format_utc(since)
+        events: list[PaymentEvent] = []
+        cursor: str | None = None
+
+        while True:
+            params = {"loan_id": loan_id, "since": since_str}
+            if cursor is not None:
+                params["cursor"] = cursor
+            b = self._request("GET", "/v2/payment-events", params=params)
+            for item in b.get("data", []):
+                if item.get("status") == "captured":
+                    events.append(
+                        PaymentEvent(
+                            event_id=item["event_id"],
+                            loan_id=item["loan_id"],
+                            amount=item["amount"],
+                            status=item["status"],
+                            captured_at=_parse_ts(item["captured_at"]),
+                        )
+                    )
+            cursor = b.get("next_cursor")
+            if not cursor:
+                break
+
+        events.sort(key=lambda e: e.captured_at)
+        return events
 
     def has_recent_payment(self, loan_id: str, hours: int = 48) -> bool:
-        raise NotImplementedError
+        since = self.clock().astimezone(IST) - timedelta(hours=hours)
+        return len(self.get_payment_events(loan_id, since=since)) > 0
