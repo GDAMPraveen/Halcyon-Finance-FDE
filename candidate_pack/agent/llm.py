@@ -32,16 +32,25 @@ def chat(messages: list[dict], tools: list[dict] | None = None, temperature: flo
         body["tool_choice"] = "auto"
     req = urllib.request.Request(f"{base}/chat/completions", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
-    for attempt in range(4):
+    for attempt in range(6):
         try:
+            time.sleep(4.2)  # stay under Gemini free-tier 15 RPM
             with urllib.request.urlopen(req, timeout=60) as r:
                 data = json.loads(r.read())
             msg = data["choices"][0]["message"]
             msg.setdefault("content", None)
             return msg
         except urllib.error.HTTPError as e:
-            if e.code in (429, 500, 502, 503) and attempt < 3:
+            if e.code == 429 and attempt < 5:
+                time.sleep(15 * (attempt + 1))
+                continue
+            if e.code in (500, 502, 503) and attempt < 5:
                 time.sleep(2 * (attempt + 1))
                 continue
             raise RuntimeError(f"LLM HTTP {e.code}: {e.read()[:500]!r}") from e
-    raise RuntimeError("LLM unreachable")
+        except urllib.error.URLError:
+            if attempt < 5:
+                time.sleep(2 * (attempt + 1))
+                continue
+            raise
+
