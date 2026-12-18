@@ -70,11 +70,12 @@ def _format_utc(dt: datetime) -> str:
 
 
 class LoanClient:
-    def __init__(self, transport, clock=None, max_retries: int = 2, sleep=time.sleep):
+    def __init__(self, transport, clock=None, max_retries: int = 2, sleep=time.sleep, max_ptp_days: int = 7):
         self.t = transport
         self.clock = clock or (lambda: datetime.now(IST))
         self.max_retries = max_retries
         self.sleep = sleep
+        self.max_ptp_days = max_ptp_days
 
     # ------------------------------------------------------------------
     def _request(self, method, path, params=None, json=None, headers=None):
@@ -132,7 +133,7 @@ class LoanClient:
             raise ValueError(f"amount must be a positive integer, got {amount!r}")
 
         today = self.clock().astimezone(IST).date()
-        max_date = today + timedelta(days=7)
+        max_date = today + timedelta(days=self.max_ptp_days)
         if ptp_date < today or ptp_date > max_date:
             raise InvalidPromiseDate(
                 f"ptp_date {ptp_date.isoformat()} must be between {today.isoformat()} and {max_date.isoformat()} (IST)"

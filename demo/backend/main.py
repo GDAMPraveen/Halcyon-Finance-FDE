@@ -164,7 +164,13 @@ def start_session(req: StartSessionRequest):
         },
         events=events,
     )
-    client = LoanClient(api, clock=lambda: now, max_retries=2, sleep=lambda s: None)
+    client = LoanClient(
+        api,
+        clock=lambda: now,
+        max_retries=2,
+        sleep=lambda s: None,
+        max_ptp_days=int(policy["max_ptp_days"]),
+    )
     tools = ToolRunner(client, now, policy=policy)
     agent = Agent(
         tools,
@@ -173,7 +179,11 @@ def start_session(req: StartSessionRequest):
         policy=policy,
     )
 
-    reply = agent.respond(None)
+    try:
+        reply = agent.respond(None)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"LLM/Agent error: {e}")
+
     session_id = uuid.uuid4().hex[:10]
     SESSIONS[session_id] = {"agent": agent, "tools": tools, "api": api, "policy": policy}
 

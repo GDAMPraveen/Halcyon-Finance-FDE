@@ -38,7 +38,8 @@ Using Halcyon's figures from `halcyon_weekly_report.csv` (**₹9/call**, **₹45
 | Non-compliant calls after 19:00 IST (W4) | 392 calls | ₹9 | ₹3,528 |
 | Excess `broken_ptp_followup` calls (305 − 191) | 114 calls | ₹9 | ₹1,026 |
 | Excess complaints over 5/wk baseline (`(23-5) + (61-5)`) | 74 complaints | ₹450 | ₹33,300 |
-| **Direct Measurable 2-Week Cost** | | | **~₹42,435** *(~₹42.4k–₹45k incl. extra retries)* |
+| **Direct Measurable 2-Week Cost (Gross)** | | | **~₹42,435** *(~₹41,742 net after deducting 77 overlapping already-paid + post-19:00 calls = ₹693)* |
+
 
 **What the rupee figure does NOT capture (the real risk):**
 - **Regulatory & Audit Exposure (`HAL-1205`):** 392 RBI Fair Practices Code violations ahead of next month's internal compliance audit.
