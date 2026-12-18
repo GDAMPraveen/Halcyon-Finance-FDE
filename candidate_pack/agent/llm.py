@@ -3,14 +3,15 @@
 Works with any provider that exposes an OpenAI-compatible /chat/completions endpoint with tool calling.
 Set three environment variables:
 
-    LLM_BASE_URL   e.g. https://api.openai.com/v1
-                        https://generativelanguage.googleapis.com/v1beta/openai   (Gemini, has a free tier)
-                        https://api.groq.com/openai/v1                            (Groq, has a free tier)
-                        https://openrouter.ai/api/v1                              (OpenRouter)
-                        http://localhost:11434/v1                                 (Ollama, local)
-    LLM_API_KEY    your key ("ollama" for Ollama)
-    LLM_MODEL      a model that supports tool calling
+    LLM_BASE_URL      e.g. https://api.openai.com/v1
+                           https://generativelanguage.googleapis.com/v1beta/openai   (Gemini, has a free tier)
+                           https://api.groq.com/openai/v1                            (Groq, has a free tier)
+                           https://openrouter.ai/api/v1                              (OpenRouter)
+                           http://localhost:11434/v1                                 (Ollama, local)
+    LLM_API_KEY       your key ("ollama" for Ollama)
+    LLM_MODEL         a model that supports tool calling
     LLM_MIN_INTERVAL  optional seconds to sleep before each call (default 0; use 4.2 for Gemini free tier)
+    LLM_PREFER_IPV4   set to "1" only if your network stalls on IPv6 (default: off, dual-stack)
 
 You may replace this file with an SDK of your choice. Keep the chat() signature.
 """
@@ -22,21 +23,20 @@ import time
 import urllib.error
 import urllib.request
 
-_orig_getaddrinfo = socket.getaddrinfo
+if os.environ.get("LLM_PREFER_IPV4") == "1":
+    _orig_getaddrinfo = socket.getaddrinfo
 
+    def _prefer_ipv4_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+        if family in (0, socket.AF_UNSPEC):
+            try:
+                res = _orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
+                if res:
+                    return res
+            except socket.gaierror:
+                pass
+        return _orig_getaddrinfo(host, port, family, type, proto, flags)
 
-def _prefer_ipv4_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
-    if family in (0, socket.AF_UNSPEC):
-        try:
-            res = _orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
-            if res:
-                return res
-        except socket.gaierror:
-            pass
-    return _orig_getaddrinfo(host, port, family, type, proto, flags)
-
-
-socket.getaddrinfo = _prefer_ipv4_getaddrinfo
+    socket.getaddrinfo = _prefer_ipv4_getaddrinfo
 
 
 def chat(messages: list[dict], tools: list[dict] | None = None, temperature: float = 0.2) -> dict:
