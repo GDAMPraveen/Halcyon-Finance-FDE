@@ -37,6 +37,27 @@ class Agent:
         max_ptp_days = int(self.policy["max_ptp_days"])
         hours = self.policy["calling_hours_ist"]
         langs_md = "\n".join(f"- `{code}`: {desc}" for code, desc in self.policy["supported_languages"].items())
+        calendar_table = "\n".join(
+            f"- +{d} days: {(today + timedelta(days=d)).isoformat()} ({(today + timedelta(days=d)).strftime('%a %d %b')})"
+            for d in range(max_ptp_days + 1)
+        )
+        system = PROMPT_FILE.read_text(encoding="utf-8").format(
+            brand_name=self.policy["brand_name"],
+            now_ist=now.strftime("%A %d %B %Y, %H:%M"),
+            customer_name=customer["name"],
+            loan_id=customer["loan_id"],
+            language=customer["language"],
+            today=today.isoformat(),
+            tomorrow=(today + timedelta(days=1)).isoformat(),
+            day_after=(today + timedelta(days=2)).isoformat(),
+            max_ptp_days=max_ptp_days,
+            max_ptp_date=(today + timedelta(days=max_ptp_days)).isoformat(),
+            calendar_table=calendar_table,
+            calling_start=f"{int(hours['start']):02d}",
+            calling_end=f"{int(hours['end']):02d}",
+            payment_lookback_hours=int(self.policy["payment_lookback_hours"]),
+            supported_languages_list=langs_md,
+        )
 
         system = PROMPT_FILE.read_text(encoding="utf-8").format(
             brand_name=self.policy["brand_name"],
