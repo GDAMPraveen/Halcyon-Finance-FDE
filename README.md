@@ -2,8 +2,8 @@
 
 Forensic incident audit, hardened API client (`LoanClient`), policy-driven multilingual voice agent (`v10`), and interactive FastAPI + React/Vite demo for an outbound EMI collections workflow.
 
-- **Live Demo (Frontend):** `https://<your-app>.vercel.app` *(update after deploy)*
-- **API Health (Backend):** `https://<your-api>.onrender.com/api/health` *(update after deploy)*
+- **Live Demo (Frontend):** `https://frontend-rho-eight-49.vercel.app/`
+- **API Health (Backend):** `https://halcyon-finance-fde.onrender.com/api/health` 
 - **Full Incident Report:** [`REPORT.md`](./REPORT.md)
 
 ---
